@@ -4,7 +4,7 @@ metadata:
   name: gitops-app
 spec:
   replicas: 2
-  spec.progressDeadlineSeconds: 10
+  progressDeadlineSeconds: 10
   selector:
     matchLabels:
       app: gitops-app
