@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gitops-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/guan-wei-huang31/cloud-native-devsecops-platform.git
+    targetRevision: main
+    path: apps/gitops-app
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gitops-app
+  syncPolicy:
+    # Manual sync on purpose: drift should stay visible as OutOfSync for the demo.
+    # Enable "automated: { selfHeal: true, prune: true }" to have Argo CD auto-correct drift.
+    syncOptions:
+      - CreateNamespace=true
