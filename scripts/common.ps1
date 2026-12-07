@@ -1,6 +1,9 @@
 # Shared helpers for all task scripts.
 # Load it at the top of a script with:   . "$PSScriptRoot\..\common.ps1"
 
+# Repository root (this file lives in <root>\scripts), e.g. for "$RepoRoot\monitoring\values.yaml".
+$RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
+
 # Prints the command before running it, so the video shows which CLI produced the output.
 # $Display lets us hide secrets (e.g. the password) in the printed line.
 # Throws if a native command (kubectl, argocd, minikube ...) exits with a non-zero code.
@@ -53,6 +56,32 @@ function Test-Command([scriptblock]$Command) {
     } finally {
         $ErrorActionPreference = $oldPref
     }
+}
+
+# Starts "kubectl port-forward svc/<Service> <LocalPort>:<RemotePort>" in a hidden background
+# process and waits until the local port accepts connections.
+# Any old port-forward for the same Service (from a previous run) is stopped first.
+function Start-PortForward {
+    param(
+        [string]$Namespace,
+        [string]$Service,
+        [int]$LocalPort,
+        [int]$RemotePort,
+        [string]$Title = "Port-forward $Service (localhost:$LocalPort)",
+        [int]$TimeoutSec = 60
+    )
+    $pattern = "port-forward.*svc/$([regex]::Escape($Service))\s"
+    Get-CimInstance Win32_Process -Filter "Name='kubectl.exe'" |
+        Where-Object { $_.CommandLine -match $pattern } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Start-Sleep -Milliseconds 500
+    if (Test-LocalPort $LocalPort) {
+        throw "Port $LocalPort is already used by another program. Re-run with a different port."
+    }
+
+    Invoke-Step $Title `
+        "Start-Process kubectl -ArgumentList 'port-forward svc/$Service -n $Namespace $($LocalPort):$($RemotePort)' -WindowStyle Hidden"
+    Wait-Until { Test-LocalPort $LocalPort } "localhost:$LocalPort" $TimeoutSec
 }
 
 # Returns $true if something is listening on localhost:$Port (fast, no ping like Test-NetConnection).
