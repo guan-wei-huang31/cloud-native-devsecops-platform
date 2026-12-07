@@ -1,0 +1,46 @@
+# Task 3 - Tell Prometheus to scrape Argo CD metrics.
+# A ServiceMonitor is a Prometheus Operator resource: the operator turns it into a
+# scrape config automatically, so prometheus.yml never has to be edited by hand.
+# Prometheus picks these up from any namespace because monitoring/values.yaml sets
+# serviceMonitorSelectorNilUsesHelmValues: false (no "release" label needed).
+#
+# Apply:  kubectl apply -f monitoring/prometheus/argocd-servicemonitor.yaml
+# Check:  Prometheus UI -> Status -> Targets  (both targets should be UP)
+
+# argocd-application-controller, port 8082 (Service: argocd-metrics)
+# Provides the application metrics used in Task 3:
+#   argocd_app_info (labels: health_status, sync_status, repo, project ...),
+#   argocd_app_sync_total, argocd_app_reconcile, argocd_app_k8s_request_total
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-metrics
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-metrics
+  endpoints:
+    - port: metrics          # named port on the Service = 8082
+      path: /metrics
+      interval: 5s        # short for the demo: alerts react within seconds
+---
+# argocd-server, port 8083 (Service: argocd-server-metrics)
+# Provides API server / UI metrics, e.g. grpc_server_handled_total.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-server-metrics
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-server-metrics
+  endpoints:
+    - port: metrics          # named port on the Service = 8083
+      path: /metrics
+      interval: 15s

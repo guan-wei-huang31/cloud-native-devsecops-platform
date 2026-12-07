@@ -1,0 +1,222 @@
+# Task 3 - Grafana dashboard for Argo CD, stored in Git as a ConfigMap.
+# The Grafana sidecar (enabled in monitoring/values.yaml) loads every ConfigMap
+# labelled grafana_dashboard: "1", so no clicking in the UI is needed.
+#
+# Metrics used (scraped by monitoring/prometheus/argocd-servicemonitor.yaml):
+#   argocd_app_info             - one series per app; health / sync status and metadata are labels
+#   argocd_app_sync_total       - counter of sync operations per app and phase
+#   argocd_app_reconcile_count  - number of reconciliations (count part of the argocd_app_reconcile histogram)
+#
+# Apply:  kubectl apply -f monitoring/grafana/argocd-dashboard.yaml
+# View :  Grafana -> Dashboards -> "Argo CD - GitOps Health"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  argocd-dashboard.json: |
+    {
+      "uid": "argocd-gitops-health",
+      "title": "Argo CD - GitOps Health",
+      "tags": ["argocd", "gitops", "task3"],
+      "timezone": "browser",
+      "refresh": "10s",
+      "time": { "from": "now-30m", "to": "now" },
+      "schemaVersion": 39,
+      "editable": true,
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Application Health Status",
+          "description": "Health of each Argo CD application (from the health_status label of argocd_app_info). Green = Healthy, red = anything else (Degraded, Missing, Progressing ...).",
+          "gridPos": { "x": 0, "y": 0, "w": 12, "h": 6 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (name, health_status) (argocd_app_info)",
+              "legendFormat": "{{name}}: {{health_status}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "name",
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "center",
+            "orientation": "auto"
+          },
+          "fieldConfig": {
+            "defaults": { "color": { "mode": "fixed", "fixedColor": "red" } },
+            "overrides": [
+              {
+                "matcher": { "id": "byRegexp", "options": ".*: Healthy$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Application Sync Status",
+          "description": "Sync status of each Argo CD application (from the sync_status label of argocd_app_info). Green = Synced, orange = OutOfSync (live cluster differs from Git = drift).",
+          "gridPos": { "x": 12, "y": 0, "w": 12, "h": 6 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (name, sync_status) (argocd_app_info)",
+              "legendFormat": "{{name}}: {{sync_status}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "name",
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "center",
+            "orientation": "auto"
+          },
+          "fieldConfig": {
+            "defaults": { "color": { "mode": "fixed", "fixedColor": "orange" } },
+            "overrides": [
+              {
+                "matcher": { "id": "byRegexp", "options": ".*: Synced$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Sync Operations (argocd_app_sync_total)",
+          "description": "Total number of sync operations per application and result phase (Succeeded / Failed / Error). The line steps up every time a sync runs.",
+          "gridPos": { "x": 0, "y": 6, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (name, phase) (argocd_app_sync_total)",
+              "legendFormat": "{{name}} - {{phase}}"
+            }
+          ],
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "custom": { "drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 2, "fillOpacity": 10 }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Reconciliations per 5m (argocd_app_reconcile_count)",
+          "description": "How often the Argo CD application controller compares the live cluster with Git. Spikes appear when something changes in the cluster, e.g. a manual kubectl edit (drift).",
+          "gridPos": { "x": 12, "y": 6, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (dest_server) (increase(argocd_app_reconcile_count[5m]))",
+              "legendFormat": "reconciliations - {{dest_server}}"
+            }
+          ],
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": { "drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 2, "fillOpacity": 10 }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 5,
+          "type": "table",
+          "title": "Application Metadata (argocd_app_info)",
+          "description": "Metadata of every Argo CD application, taken from the labels of argocd_app_info: project, Git repo, destination, auto-sync, health, sync status and last operation phase.",
+          "gridPos": { "x": 0, "y": 14, "w": 24, "h": 7 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "argocd_app_info",
+              "format": "table",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true, "Value": true, "__name__": true, "container": true,
+                  "endpoint": true, "instance": true, "job": true, "pod": true,
+                  "service": true, "namespace": true, "exported_namespace": true
+                },
+                "indexByName": {
+                  "name": 0, "project": 1, "health_status": 2, "sync_status": 3,
+                  "phase": 4, "repo": 5, "dest_namespace": 6, "dest_server": 7, "autosync_enabled": 8
+                },
+                "renameByName": {
+                  "name": "Application", "project": "Project", "health_status": "Health",
+                  "sync_status": "Sync", "phase": "Last Operation", "repo": "Git Repository", "dest_namespace": "Namespace",
+                  "dest_server": "Cluster", "autosync_enabled": "Auto-sync"
+                }
+              }
+            }
+          ],
+          "options": { "showHeader": true, "cellHeight": "sm" },
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Health" },
+                "properties": [
+                  { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+                  { "id": "mappings", "value": [ { "type": "value", "options": {
+                      "Healthy":     { "color": "green",  "index": 0 },
+                      "Progressing": { "color": "yellow", "index": 1 },
+                      "Degraded":    { "color": "red",    "index": 2 },
+                      "Missing":     { "color": "red",    "index": 3 } } } ] }
+                ]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Sync" },
+                "properties": [
+                  { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+                  { "id": "mappings", "value": [ { "type": "value", "options": {
+                      "Synced":    { "color": "green",  "index": 0 },
+                      "OutOfSync": { "color": "orange", "index": 1 } } } ] }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }

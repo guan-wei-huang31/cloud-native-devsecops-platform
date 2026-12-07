@@ -1,0 +1,81 @@
+# Helm values for prometheus-community/kube-prometheus-stack (release name: monitoring)
+# Installs Prometheus + Alertmanager + Grafana (+ Prometheus Operator) for Task 3 and Task 6.
+# Install / update:  .\scripts\task3\task3-install-monitoring.ps1
+
+# --- Prometheus ---------------------------------------------------------------
+prometheus:
+  prometheusSpec:
+    # Short intervals so alerts change quickly during the demo video.
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2d
+    # By default Prometheus only picks up ServiceMonitors / rules labelled
+    # "release: monitoring". Setting these to false makes it pick up ALL of them,
+    # in any namespace (e.g. the Argo CD ServiceMonitor in "argocd").
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+
+# --- Alertmanager -------------------------------------------------------------
+# Routing tree: Argo CD alerts -> "argocd-team", Watchdog -> "null", everything else -> "platform-team".
+# The receivers are DUMMY receivers (no email / Slack configured): alerts are received
+# and shown in the Alertmanager UI but no notification is sent (the exam allows this).
+# In production, add e.g. slack_configs / email_configs to a receiver.
+alertmanager:
+  enabled: true
+  config:
+    route:
+      # One group per alert type, so each alert is easy to find in the UI.
+      group_by: ["alertname"]
+      group_wait: 10s        # wait before the first notification of a new group (short for the demo)
+      group_interval: 1m     # wait before notifying about new alerts added to an existing group
+      repeat_interval: 12h   # re-send a still-firing alert after this long
+      receiver: platform-team
+      routes:
+        # Watchdog always fires on purpose (proves the alert pipeline works) -> discard it
+        - receiver: "null"
+          matchers:
+            - alertname = "Watchdog"
+        # Argo CD alerts from monitoring/prometheus/argocd-rules.yaml
+        - receiver: argocd-team
+          matchers:
+            - alertname =~ "ArgoCD.*"
+    receivers:
+      - name: "null"
+      - name: platform-team   # dummy receiver
+      - name: argocd-team     # dummy receiver
+
+# --- Grafana ------------------------------------------------------------------
+grafana:
+  enabled: true
+  # Local lab only - do not reuse this password anywhere real.
+  adminPassword: admin
+  sidecar:
+    dashboards:
+      enabled: true
+      # Load every ConfigMap labelled grafana_dashboard: "1" from any namespace,
+      # so dashboards can be stored in Git as ConfigMaps.
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+
+# --- Minikube: control-plane parts that cannot be scraped ---------------------
+# On Minikube these targets are not reachable, so they would show as DOWN and
+# fire noisy alerts (TargetDown, KubeSchedulerDown ...) during the demo.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false

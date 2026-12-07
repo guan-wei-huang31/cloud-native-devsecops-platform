@@ -1,0 +1,93 @@
+# Task 3 - Prometheus alert rules for Argo CD (GitOps drift + application health).
+# A PrometheusRule is a Prometheus Operator resource: the operator loads it into
+# Prometheus automatically. Prometheus picks it up because monitoring/values.yaml sets
+# ruleSelectorNilUsesHelmValues: false (no "release" label needed).
+# Firing alerts are sent to Alertmanager (default "null" receiver from the Helm chart).
+#
+# Apply:  kubectl apply -f monitoring/prometheus/argocd-rules.yaml
+# Check:  Prometheus UI -> Alerts   (and Status -> Rule health)
+#         Alertmanager UI -> http://localhost:9093
+#
+# Alert life cycle: Inactive -> Pending (condition true, waiting "for") -> Firing (sent to Alertmanager)
+# Timing is tuned for the demo (alert fires about 10-15 s after the problem starts):
+#   scrape every 5s (ServiceMonitor) + evaluate every 5s (interval) + "for: 5s".
+# In production use longer values (e.g. for: 5m) to avoid alerting on short blips.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: argocd
+spec:
+  groups:
+    # ------------------------------------------------------------------------
+    # Recording rule: argocd_app_health_status
+    # Argo CD v3 no longer exports argocd_app_health_status; health is a label on
+    # argocd_app_info. This rule rebuilds it under the old name (value is always 1,
+    # the health is in the health_status label) so it can be queried directly.
+    # ------------------------------------------------------------------------
+    - name: argocd.recording
+      interval: 5s
+      rules:
+        - record: argocd_app_health_status
+          expr: sum by (name, project, dest_namespace, health_status) (argocd_app_info)
+
+    # ------------------------------------------------------------------------
+    # Alert rules
+    # ------------------------------------------------------------------------
+    - name: argocd.alerts
+      interval: 5s
+      rules:
+        # 1) Application health is not "Healthy" (Degraded, Missing, Progressing, Unknown ...)
+        #    Demo trigger: kubectl delete deployment,service gitops-app -n gitops-app
+#    (Argo CD v3 marks the app Missing only when ALL its resources are gone)
+        - alert: ArgoCDAppNotHealthy
+          expr: argocd_app_info{health_status!="Healthy"} == 1
+          for: 5s
+          labels:
+            severity: critical
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} is {{ $labels.health_status }}"
+            description: >-
+              Application {{ $labels.name }} (project {{ $labels.project }}, namespace
+              {{ $labels.dest_namespace }}) has health status "{{ $labels.health_status }}"
+              for more than 5 seconds. Check it with: argocd app get {{ $labels.name }}
+
+        # 2) Application sync status is not "Synced" -> live cluster differs from Git (drift)
+        #    Demo trigger: kubectl scale deployment gitops-app -n gitops-app --replicas=5
+        - alert: ArgoCDAppOutOfSync
+          expr: argocd_app_info{sync_status!="Synced"} == 1
+          for: 5s
+          labels:
+            severity: warning
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} is {{ $labels.sync_status }} (configuration drift)"
+            description: >-
+              The live state of application {{ $labels.name }} no longer matches Git
+              (sync status "{{ $labels.sync_status }}") for more than 5 seconds.
+              Review the diff with: argocd app diff {{ $labels.name }}
+              and restore the desired state with: argocd app sync {{ $labels.name }}
+
+        # 3) A sync operation failed in the last 5 minutes
+        - alert: ArgoCDAppSyncFailed
+          expr: sum by (name, phase) (increase(argocd_app_sync_total{phase=~"Error|Failed"}[5m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Argo CD sync of {{ $labels.name }} ended with {{ $labels.phase }}"
+            description: >-
+              At least one sync of application {{ $labels.name }} ended with phase
+              "{{ $labels.phase }}" in the last 5 minutes. Check: argocd app get {{ $labels.name }}
+
+        # 4) Prometheus cannot scrape the Argo CD application controller -> the alerts above are blind
+        - alert: ArgoCDMetricsDown
+          expr: up{job="argocd-metrics"} == 0 or absent(up{job="argocd-metrics"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Prometheus cannot scrape Argo CD metrics"
+            description: >-
+              The argocd-metrics target (application controller, port 8082) is down or
+              missing, so Argo CD health / sync alerts cannot fire.
