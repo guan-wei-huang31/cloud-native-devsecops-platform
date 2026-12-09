@@ -1,0 +1,17 @@
+# Task 5 - Service for the canary Rollout.
+# It selects ALL pods with app=canary-app (stable + canary), so traffic is split
+# by pod count: 1 canary pod out of 5 = about 20% of the requests.
+apiVersion: v1
+kind: Service
+metadata:
+  name: canary-app
+  labels:
+    app: canary-app
+spec:
+  type: ClusterIP
+  selector:
+    app: canary-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

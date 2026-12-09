@@ -1,0 +1,61 @@
+# Task 5 - Canary strategy with Argo Rollouts.
+# A Rollout replaces a Deployment: same pod template, plus a "strategy" that decides
+# how a new version replaces the old one.
+#
+# No ingress / service mesh is used, so the traffic weight is controlled by the number
+# of pods: with 5 replicas, each canary pod = 20% of the traffic.
+#
+# Trigger an update: change the image tag below (e.g. blue -> yellow) in Git, then
+#   argocd app sync canary-app
+# Watch:   kubectl argo rollouts get rollout canary-app -n canary-app --watch
+# Resume:  kubectl argo rollouts promote canary-app -n canary-app
+# Pause:   kubectl argo rollouts pause canary-app -n canary-app
+# Abort:   kubectl argo rollouts abort canary-app -n canary-app
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: canary-app
+  labels:
+    app: canary-app
+spec:
+  replicas: 5
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: canary-app
+  template:
+    metadata:
+      labels:
+        app: canary-app
+    spec:
+      containers:
+        - name: rollouts-demo
+          # Available colors: blue, yellow, green, red, purple, orange
+          image: argoproj/rollouts-demo:blue
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+  strategy:
+    canary:
+      steps:
+        - setWeight: 20          # 1 of 5 pods runs the new version
+        - pause: {}              # stop here until "kubectl argo rollouts promote"
+        - setWeight: 40
+        - pause: {duration: 10s}
+        - setWeight: 60
+        - pause: {duration: 10s}
+        - setWeight: 80
+        - pause: {duration: 10s}
+        # after the last step the new version becomes 100% (the new stable)
