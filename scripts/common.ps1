@@ -84,6 +84,15 @@ function Start-PortForward {
     Wait-Until { Test-LocalPort $LocalPort } "localhost:$LocalPort" $TimeoutSec
 }
 
+# Returns the Git remote "origin" as an HTTPS URL that Argo CD can clone.
+# Converts SSH form (git@<host-alias>:owner/repo.git) because Argo CD cannot
+# resolve a local SSH host alias such as "github-guan".
+function Get-RepoHttpsUrl {
+    $repo = git remote get-url origin
+    if ($repo -match '^git@[^:]+:(.+)$') { $repo = "https://github.com/$($Matches[1])" }
+    return $repo
+}
+
 # Returns $true if something is listening on localhost:$Port (fast, no ping like Test-NetConnection).
 function Test-LocalPort([int]$Port) {
     $client = New-Object Net.Sockets.TcpClient
