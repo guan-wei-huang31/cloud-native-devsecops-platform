@@ -1,0 +1,22 @@
+# Helm values for argo/argo-rollouts (release name: argo-rollouts, namespace: argo-rollouts)
+# Installs the Argo Rollouts controller + CRDs (Rollout, AnalysisRun, AnalysisTemplate, Experiment) for Task 5.
+# Install / update:  .\scripts\task5\task5-install-rollouts.ps1
+
+installCRDs: true
+
+controller:
+  # One controller is enough on Minikube (the chart default is 2 for high availability).
+  replicas: 1
+
+  # Expose the controller's Prometheus metrics (rollout_phase, rollout_info ...) on
+  # Service "argo-rollouts-metrics", port 8090. Scraping them is part of Task 6, so the
+  # ServiceMonitor stays off here and is added in Task 6 (like Task 3's ServiceMonitor).
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false
+
+# The web dashboard is opened with the kubectl plugin instead
+# (kubectl argo rollouts dashboard -> http://localhost:3100), so no extra Deployment is needed.
+dashboard:
+  enabled: false
