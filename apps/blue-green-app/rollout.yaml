@@ -1,0 +1,55 @@
+# Task 5 - Blue/Green strategy with Argo Rollouts.
+# The new version (green) is started NEXT TO the current one (blue) and receives no
+# production traffic. It is reachable only through the preview Service, so it can be
+# tested first. "promote" then switches the active (production) Service to it at once.
+#
+#   blue-green-active  -> production traffic (current version until promote)
+#   blue-green-preview -> the new version, for testing before promote
+#
+# Trigger an update: change the image tag below (e.g. blue -> green) in Git, then
+#   argocd app sync blue-green-app
+# Watch:    kubectl argo rollouts get rollout blue-green-app -n blue-green-app --watch
+# Promote:  kubectl argo rollouts promote blue-green-app -n blue-green-app
+# Rollback: kubectl argo rollouts undo blue-green-app -n blue-green-app
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: blue-green-app
+  labels:
+    app: blue-green-app
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: blue-green-app
+  template:
+    metadata:
+      labels:
+        app: blue-green-app
+    spec:
+      containers:
+        - name: rollouts-demo
+          # Available colors: blue, yellow, green, red, purple, orange
+          image: argoproj/rollouts-demo:blue
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+  strategy:
+    blueGreen:
+      activeService: blue-green-active      # production
+      previewService: blue-green-preview    # new version before promote
+      autoPromotionEnabled: false           # wait for a manual promote (dashboard or CLI)
+      scaleDownDelaySeconds: 30             # keep the old version 30 s after promote for a fast rollback

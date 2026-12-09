@@ -1,0 +1,24 @@
+# Task 5 - Argo CD Application for the Blue/Green Rollout (apps/blue-green-app).
+# Argo CD deploys the Rollout from Git; Argo Rollouts then runs the blue/green switch.
+# While the new version waits for promote, Argo CD shows the app health as "Suspended".
+#
+# Create:  kubectl apply -f argocd/blue-green-app.yaml
+# Sync:    argocd app sync blue-green-app
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: blue-green-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/guan-wei-huang31/cloud-native-devsecops-platform.git
+    targetRevision: main
+    path: apps/blue-green-app
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: blue-green-app
+  syncPolicy:
+    # Manual sync: each update is started on purpose during the demo.
+    syncOptions:
+      - CreateNamespace=true

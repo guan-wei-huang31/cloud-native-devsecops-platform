@@ -1,0 +1,17 @@
+# Task 5 - Preview Service for the Blue/Green Rollout.
+# During an update Argo Rollouts points this Service to the NEW version only,
+# so it can be tested before it is promoted to production.
+apiVersion: v1
+kind: Service
+metadata:
+  name: blue-green-preview
+  labels:
+    app: blue-green-app
+spec:
+  type: ClusterIP
+  selector:
+    app: blue-green-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

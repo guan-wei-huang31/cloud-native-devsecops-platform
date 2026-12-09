@@ -1,0 +1,17 @@
+# Task 5 - Active (production) Service for the Blue/Green Rollout.
+# Argo Rollouts adds a "rollouts-pod-template-hash" selector to this Service, so it
+# points to exactly one version: the current one until "promote", then the new one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: blue-green-active
+  labels:
+    app: blue-green-app
+spec:
+  type: ClusterIP
+  selector:
+    app: blue-green-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
