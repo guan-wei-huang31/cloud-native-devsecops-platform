@@ -33,7 +33,7 @@ spec:
       containers:
         - name: rollouts-demo
           # Available colors: blue, yellow, green, red, purple, orange
-          image: argoproj/rollouts-demo:blue
+          image: argoproj/rollouts-demo:yellow
           ports:
             - name: http
               containerPort: 8080
