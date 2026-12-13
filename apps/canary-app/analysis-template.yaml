@@ -1,0 +1,37 @@
+# Task 6 - Automated canary analysis (metric-driven deployment decision).
+# The canary Rollout runs this template as one of its steps. Argo Rollouts then creates
+# an AnalysisRun that asks Prometheus whether the rollout is healthy:
+#   all measurements succeed -> AnalysisRun Successful -> the rollout continues
+#   a measurement fails      -> AnalysisRun Failed     -> the rollout is aborted automatically
+# The AnalysisRun is also what produces the analysis_run_* metrics shown in Grafana.
+#
+# Check:  kubectl get analysisrun -n canary-app
+#         kubectl argo rollouts get rollout canary-app -n canary-app
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: canary-health
+  labels:
+    app: canary-app
+spec:
+  args:
+    - name: rollout-name
+    - name: namespace
+  metrics:
+    - name: unavailable-replicas
+      # 3 measurements, 10 s apart (about 20 s in total)
+      interval: 10s
+      count: 3
+      # a single failed measurement aborts the rollout
+      failureLimit: 0
+      # healthy = no pod of this rollout is unavailable (not ready / crashing)
+      successCondition: result[0] == 0
+      provider:
+        prometheus:
+          # Prometheus from Task 3, reached through its in-cluster Service name
+          address: http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090
+          # The rollout's own namespace is in "exported_namespace", because Prometheus
+          # keeps "namespace" for the controller's namespace (argo-rollouts).
+          # "or vector(0)" returns 0 instead of no data, so the analysis does not error.
+          query: |
+            sum(rollout_info_replicas_unavailable{name="{{args.rollout-name}}", exported_namespace="{{args.namespace}}"}) or vector(0)

@@ -11,6 +11,8 @@
 # Resume:  kubectl argo rollouts promote canary-app -n canary-app
 # Pause:   kubectl argo rollouts pause canary-app -n canary-app
 # Abort:   kubectl argo rollouts abort canary-app -n canary-app
+#
+# Steps: 20% -> pause (manual promote) -> 40% -> 10s -> analysis (Task 6) -> 60% -> 10s -> 80% -> 10s -> 100%
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -54,6 +56,16 @@ spec:
         - pause: {}              # stop here until "kubectl argo rollouts promote"
         - setWeight: 40
         - pause: {duration: 10s}
+        # Task 6: automated health check (analysis-template.yaml). Prometheus decides:
+        # Successful -> continue to 60%, Failed -> abort and return to the stable version.
+        - analysis:
+            templates:
+              - templateName: canary-health
+            args:
+              - name: rollout-name
+                value: canary-app
+              - name: namespace
+                value: canary-app
         - setWeight: 60
         - pause: {duration: 10s}
         - setWeight: 80

@@ -1,0 +1,33 @@
+# Task 6 - Tell Prometheus to scrape the Argo Rollouts controller metrics.
+# Same approach as Task 3 (argocd-servicemonitor.yaml): the Prometheus Operator turns this
+# ServiceMonitor into a scrape config. It is picked up from any namespace because
+# monitoring/values.yaml sets serviceMonitorSelectorNilUsesHelmValues: false.
+#
+# The metrics Service (argo-rollouts-metrics, port 8090) is created by the Helm chart
+# because argo-rollouts/values.yaml sets controller.metrics.enabled: true.
+#
+# Metrics provided (Argo Rollouts v1.10):
+#   rollout_info{phase, strategy}            - one series per rollout; phase = Progressing / Paused / Completed / Degraded
+#   rollout_phase{phase}                     - deprecated version of the phase (1 = current phase)
+#   rollout_info_replicas_desired / updated / available / unavailable
+#   analysis_run_info{phase}                 - only when AnalysisRuns exist
+#   rollout_events_total, rollout_reconcile
+#
+# Apply:  kubectl apply -f monitoring/prometheus/rollouts-servicemonitor.yaml
+# Check:  Prometheus UI -> Status -> Targets  (argo-rollouts-metrics should be UP)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argo-rollouts-metrics
+  namespace: argo-rollouts
+  labels:
+    app.kubernetes.io/part-of: argo-rollouts
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argo-rollouts
+      app.kubernetes.io/component: rollouts-controller
+  endpoints:
+    - port: metrics          # named port on the Service = 8090
+      path: /metrics
+      interval: 5s           # short for the demo: rollout steps change every few seconds
