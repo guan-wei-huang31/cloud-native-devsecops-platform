@@ -1,0 +1,30 @@
+# Task 4 - Test 2: violates "require-resource-limits" (Enforce).
+# The container has no CPU / memory limits -> Kyverno REJECTS the Deployment.
+#
+# Run:      kubectl apply -f policies/tests/bad-no-limits.yaml
+# Expected: Error ... admission webhook ... denied the request:
+#           Policy require-resource-limits failed: Every container must set resources.limits.cpu and resources.limits.memory.
+# Fix:      good-deployment.yaml (same app, with limits)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: policy-test
+  labels:
+    app: payment-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+    spec:
+      containers:
+        - name: payment-service
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          # <-- VIOLATION: no "resources.limits", the container could use all CPU / memory of the node

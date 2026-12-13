@@ -1,0 +1,7 @@
+# Task 4 - Namespace for the policy tests.
+# All test manifests deploy here, so the demo does not touch the real apps.
+# Clean up after the demo:  kubectl delete namespace policy-test
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: policy-test

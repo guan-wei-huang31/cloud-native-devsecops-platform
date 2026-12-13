@@ -1,0 +1,53 @@
+# Task 4 - Policy 1 (Enforce): block privileged containers.
+# A privileged container has full access to the host (all devices, kernel capabilities),
+# so a compromised app could take over the node. This policy rejects any Pod, or any
+# Deployment / StatefulSet / DaemonSet / Job / CronJob, that sets privileged: true.
+#
+# Kind ValidatingPolicy (policies.kyverno.io/v1) is the current Kyverno policy type;
+# rules are written in CEL. The older kind ClusterPolicy (kyverno.io/v1) is deprecated.
+#
+# Apply:  kubectl apply -f policies/disallow-privileged.yaml
+# Test:   kubectl apply -f policies/tests/bad-privileged.yaml   -> rejected
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: disallow-privileged-containers
+  annotations:
+    policies.kyverno.io/title: Disallow Privileged Containers
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+spec:
+  # Deny = reject the request (Enforce). Audit would only record it in a PolicyReport.
+  validationActions:
+    - Deny
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+    # Only the policy-test namespace is checked, so the policies cannot affect the
+    # platform (Argo CD, monitoring, Argo Rollouts) or the apps from Tasks 2, 5 and 6.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [policy-test]
+  # Autogen: apply the same rule to the pod template of these controllers, so a bad
+  # Deployment is rejected immediately instead of failing later when it creates pods.
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  variables:
+    - name: allContainers
+      expression: >-
+        object.spec.containers +
+        (has(object.spec.initContainers) ? object.spec.initContainers : [])
+  validations:
+    - expression: >-
+        variables.allContainers.all(c,
+          !has(c.securityContext) ||
+          !has(c.securityContext.privileged) ||
+          c.securityContext.privileged == false)
+      message: >-
+        Privileged containers are not allowed (securityContext.privileged must be false or unset).

@@ -1,0 +1,35 @@
+# Task 4 - Test 1: violates "disallow-privileged-containers" (Enforce).
+# The container asks for privileged mode -> Kyverno REJECTS the Deployment.
+#
+# Run:      kubectl apply -f policies/tests/bad-privileged.yaml
+# Expected: Error ... admission webhook ... denied the request:
+#           Policy disallow-privileged-containers failed: Privileged containers are not allowed ...
+# Fix:      good-deployment.yaml (same app, without privileged mode)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: policy-test
+  labels:
+    app: payment-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+    spec:
+      containers:
+        - name: payment-service
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          securityContext:
+            privileged: true        # <-- VIOLATION: full access to the host
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi

@@ -1,0 +1,48 @@
+# Task 4 - Policy 2 (Enforce): require CPU and memory limits.
+# Without limits, one container can use all CPU / memory of the node and starve the
+# other apps (noisy neighbour, or a denial of service). This policy rejects any Pod, or any
+# Deployment / StatefulSet / DaemonSet / Job / CronJob, with a container that does not set
+# both resources.limits.cpu and resources.limits.memory.
+#
+# Apply:  kubectl apply -f policies/require-resource-limits.yaml
+# Test:   kubectl apply -f policies/tests/bad-no-limits.yaml   -> rejected
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require CPU and Memory Limits
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+spec:
+  # Deny = reject the request (Enforce)
+  validationActions:
+    - Deny
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+    # Only the policy-test namespace is checked, so the policies cannot affect the
+    # platform (Argo CD, monitoring, Argo Rollouts) or the apps from Tasks 2, 5 and 6.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [policy-test]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  variables:
+    - name: allContainers
+      expression: >-
+        object.spec.containers +
+        (has(object.spec.initContainers) ? object.spec.initContainers : [])
+  validations:
+    - expression: >-
+        variables.allContainers.all(c,
+          has(c.resources) && has(c.resources.limits) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: >-
+        Every container must set resources.limits.cpu and resources.limits.memory.

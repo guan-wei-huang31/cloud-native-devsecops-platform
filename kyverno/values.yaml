@@ -1,0 +1,30 @@
+# Helm values for kyverno/kyverno (release name: kyverno, namespace: kyverno)
+# Installs the Kyverno policy engine for Task 4. The policies themselves are in policies/.
+# Install / update:  .\scripts\task4\task4-install-kyverno.ps1
+
+# One replica per controller is enough on Minikube (no high availability needed).
+admissionController:
+  replicas: 1      # admission webhook: checks every create / update and blocks violations (Enforce)
+backgroundController:
+  replicas: 1      # applies generate / mutate policies to existing resources
+cleanupController:
+  replicas: 1      # removes resources matched by cleanup policies
+reportsController:
+  replicas: 1      # writes PolicyReports (pass / fail results, also for Audit policies)
+
+config:
+  webhooks:
+    # The Kubernetes API server only sends resources from these namespaces to Kyverno.
+    # Platform namespaces are skipped completely (the kyverno namespace is skipped by default),
+    # so Argo CD, monitoring and Argo Rollouts keep working even if Kyverno is down
+    # (for example right after "minikube start", before the Kyverno pods are ready).
+    # The policies in policies/ also exclude these namespaces explicitly.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - argocd
+            - monitoring
+            - argo-rollouts

@@ -1,0 +1,41 @@
+# Task 4 - Test 4: the CORRECTED payment-service, compliant with all three policies.
+# Same app as bad-privileged.yaml / bad-no-limits.yaml, with the two problems fixed:
+#   - privileged mode removed (and privilege escalation explicitly disabled)
+#   - CPU and memory requests / limits set
+#   - "app" label present
+#
+# Run:      kubectl apply -f policies/tests/good-deployment.yaml
+# Expected: deployment.apps/payment-service created
+# Report:   kubectl get policyreport -n policy-test   (all policies = pass)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: policy-test
+  labels:
+    app: payment-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service              # FIX: required label
+    spec:
+      containers:
+        - name: payment-service
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          securityContext:
+            privileged: false             # FIX: no privileged mode
+            allowPrivilegeEscalation: false
+          resources:                      # FIX: CPU and memory limits
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

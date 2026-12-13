@@ -1,0 +1,32 @@
+# Task 4 - Test 3: violates "require-app-label" (Audit).
+# The pod template has no "app" label. The policy is in Audit mode, so Kyverno ALLOWS
+# the Deployment but records the violation as "fail" in a PolicyReport (after about 1 minute).
+#
+# Run:      kubectl apply -f policies/tests/bad-no-label.yaml
+# Expected: deployment.apps/fraud-detection created
+# Report:   kubectl get policyreport -n policy-test
+#           (require-app-label = fail for the Deployment and its Pod)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-detection
+  namespace: policy-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      name: fraud-detection
+  template:
+    metadata:
+      labels:
+        name: fraud-detection     # <-- VIOLATION (Audit): "app" label is missing
+    spec:
+      containers:
+        - name: fraud-detection
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi

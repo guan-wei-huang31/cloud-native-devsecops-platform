@@ -1,0 +1,43 @@
+# Task 4 - Policy 3 (Audit): require the "app" label.
+# Labels tell who owns a workload and are used by Services, dashboards and alerts.
+# This policy runs in AUDIT mode: a workload without the label is still deployed,
+# but the violation is recorded as "fail" in a PolicyReport.
+# Audit is how a new rule is usually introduced in production: first measure how many
+# workloads would break, fix them, then switch the rule to Deny (Enforce).
+#
+# Apply:  kubectl apply -f policies/require-labels.yaml
+# Test:   kubectl apply -f policies/tests/bad-no-label.yaml   -> allowed, but reported
+# Report: kubectl get policyreport -n policy-test
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-app-label
+  annotations:
+    policies.kyverno.io/title: Require app Label
+    policies.kyverno.io/category: Governance
+    policies.kyverno.io/severity: low
+spec:
+  # Audit = allow the request, record the result in a PolicyReport
+  validationActions:
+    - Audit
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+    # Only the policy-test namespace is checked, so the policies cannot affect the
+    # platform (Argo CD, monitoring, Argo Rollouts) or the apps from Tasks 2, 5 and 6.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [policy-test]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  validations:
+    - expression: >-
+        has(object.metadata.labels) && 'app' in object.metadata.labels
+      message: >-
+        The label "app" is required (e.g. app: my-service).
