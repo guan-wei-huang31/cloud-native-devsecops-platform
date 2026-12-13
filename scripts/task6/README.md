@@ -39,7 +39,7 @@ flowchart LR
 
 ## Metrics
 
-| Exam metric | Real metric (Argo Rollouts v1.10) | Source |
+| Metric name | Real metric (Argo Rollouts v1.10) | Source |
 |---|---|---|
 | `rollout_phase` | `rollout_phase` (deprecated, still exported) and `rollout_info{phase}` | controller |
 | `rollout_status_canary_weight` | Not exported, so it is computed: `100 × rollout_info_replicas_updated / rollout_info_replicas_desired` | recording rule |

@@ -20,7 +20,7 @@ prometheus:
 # --- Alertmanager -------------------------------------------------------------
 # Routing tree: Argo CD alerts -> "argocd-team", Watchdog -> "null", everything else -> "platform-team".
 # The receivers are DUMMY receivers (no email / Slack configured): alerts are received
-# and shown in the Alertmanager UI but no notification is sent (the exam allows this).
+# and shown in the Alertmanager UI but no notification is sent (enough for a local lab).
 # In production, add e.g. slack_configs / email_configs to a receiver.
 alertmanager:
   enabled: true

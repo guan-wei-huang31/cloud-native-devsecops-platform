@@ -1,8 +1,8 @@
 # Task 6 - Recording rules for Argo Rollouts metrics.
-# Two metric names in the exam (rollout_status_canary_weight, analysis_run_status) are not
+# Two commonly used rollout metric names (rollout_status_canary_weight, analysis_run_status) are not
 # exported by Argo Rollouts v1.10. These rules compute them from the real metrics, so the
-# exam names can be queried in Prometheus and used in the Grafana dashboard.
-# (rollout_phase, the third exam metric, is exported directly by the controller.)
+# names can be queried in Prometheus and used in the Grafana dashboard.
+# (rollout_phase, the third key rollout metric, is exported directly by the controller.)
 #
 # Requires: monitoring/prometheus/rollouts-servicemonitor.yaml (scrapes the controller)
 # Apply:  kubectl apply -f monitoring/prometheus/rollouts-rules.yaml
