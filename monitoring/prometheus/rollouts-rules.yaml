@@ -1,0 +1,39 @@
+# Task 6 - Recording rules for Argo Rollouts metrics.
+# Two metric names in the exam (rollout_status_canary_weight, analysis_run_status) are not
+# exported by Argo Rollouts v1.10. These rules compute them from the real metrics, so the
+# exam names can be queried in Prometheus and used in the Grafana dashboard.
+# (rollout_phase, the third exam metric, is exported directly by the controller.)
+#
+# Requires: monitoring/prometheus/rollouts-servicemonitor.yaml (scrapes the controller)
+# Apply:  kubectl apply -f monitoring/prometheus/rollouts-rules.yaml
+# Check:  Prometheus UI -> Status -> Rule health, then query the recorded names
+#
+# Note on labels: Prometheus keeps "namespace" for the scrape target (argo-rollouts), so the
+# namespace of the rollout itself is in "exported_namespace".
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rollouts-rules
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: argo-rollouts
+spec:
+  groups:
+    - name: argo-rollouts.recording
+      interval: 5s           # short for the demo: rollout steps change every few seconds
+      rules:
+        # Canary traffic weight in percent (0-100), for canary rollouts only.
+        # No ingress / service mesh is used, so traffic is split by pod count:
+        #   weight = pods running the new version (updated) / desired pods
+        #   e.g. 1 of 5 pods updated = 20%, 5 of 5 = 100% (rollout completed)
+        - record: rollout_status_canary_weight
+          expr: |
+            100 * sum by (name, exported_namespace) (rollout_info_replicas_updated)
+                / sum by (name, exported_namespace) (rollout_info_replicas_desired)
+            and on (name, exported_namespace) rollout_info{strategy="canary"}
+
+        # Status of each AnalysisRun (value is always 1; the status is in the "phase" label:
+        # Pending / Running / Successful / Failed / Error / Inconclusive).
+        # Built from analysis_run_info, the non-deprecated metric for the same information.
+        - record: analysis_run_status
+          expr: sum by (name, exported_namespace, phase) (analysis_run_info)

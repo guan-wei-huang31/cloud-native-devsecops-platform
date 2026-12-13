@@ -1,0 +1,310 @@
+# Task 6 - Grafana dashboard for Argo Rollouts, stored in Git as a ConfigMap.
+# The Grafana sidecar (enabled in monitoring/values.yaml) loads every ConfigMap
+# labelled grafana_dashboard: "1", the same way as the Task 3 Argo CD dashboard.
+#
+# Metrics used (scraped by monitoring/prometheus/rollouts-servicemonitor.yaml):
+#   rollout_phase                     - exported by the controller (1 = current phase)
+#   rollout_info                      - current phase and strategy of each rollout
+#   rollout_info_replicas_*           - desired / updated / available pods
+#   rollout_status_canary_weight      - recording rule (monitoring/prometheus/rollouts-rules.yaml)
+#   analysis_run_status               - recording rule (monitoring/prometheus/rollouts-rules.yaml)
+#
+# Apply:  kubectl apply -f monitoring/grafana/rollouts-dashboard.yaml
+# View :  Grafana -> Dashboards -> "Argo Rollouts - Progressive Delivery"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rollouts-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  rollouts-dashboard.json: |
+    {
+      "uid": "argo-rollouts-delivery",
+      "title": "Argo Rollouts - Progressive Delivery",
+      "tags": ["argo-rollouts", "canary", "bluegreen", "task6"],
+      "timezone": "browser",
+      "refresh": "5s",
+      "time": { "from": "now-15m", "to": "now" },
+      "schemaVersion": 39,
+      "editable": true,
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Rollout Phase (rollout_info)",
+          "description": "Current phase of each rollout. Blue = Progressing (new version rolling out), yellow = Paused (waiting for promote), green = Completed, red = Degraded / Aborted.",
+          "gridPos": { "x": 0, "y": 0, "w": 12, "h": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (name, strategy, phase) (rollout_info)",
+              "legendFormat": "{{name}} ({{strategy}}): {{phase}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "name",
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "center",
+            "orientation": "horizontal"
+          },
+          "fieldConfig": {
+            "defaults": { "color": { "mode": "fixed", "fixedColor": "red" } },
+            "overrides": [
+              { "matcher": { "id": "byRegexp", "options": ".*: (Completed|Healthy)$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] },
+              { "matcher": { "id": "byRegexp", "options": ".*: Paused$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } } ] },
+              { "matcher": { "id": "byRegexp", "options": ".*: Progressing$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } } ] }
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "type": "gauge",
+          "title": "Canary Weight Now",
+          "description": "Share of traffic on the new (canary) version right now: pods running the new version / desired pods.",
+          "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "rollout_status_canary_weight",
+              "legendFormat": "{{name}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "showThresholdLabels": false,
+            "showThresholdMarkers": true
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent", "min": 0, "max": 100, "decimals": 0,
+              "color": { "mode": "thresholds" },
+              "thresholds": { "mode": "absolute", "steps": [
+                { "color": "orange", "value": null },
+                { "color": "green",  "value": 100 } ] }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "AnalysisRun Status (analysis_run_status)",
+          "description": "Result of the automated canary analysis (analysis-template.yaml). Running = Prometheus is being checked, Successful = the rollout may continue, Failed = the rollout is aborted.",
+          "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "analysis_run_status",
+              "legendFormat": "{{name}}: {{phase}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "name",
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "center",
+            "orientation": "horizontal"
+          },
+          "fieldConfig": {
+            "defaults": { "color": { "mode": "fixed", "fixedColor": "red" } },
+            "overrides": [
+              { "matcher": { "id": "byRegexp", "options": ".*: Successful$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] },
+              { "matcher": { "id": "byRegexp", "options": ".*: (Running|Pending)$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } } ] },
+              { "matcher": { "id": "byRegexp", "options": ".*: Inconclusive$" },
+                "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } } ] }
+            ]
+          }
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Canary Traffic Weight % (rollout_status_canary_weight)",
+          "description": "How the canary moves through its steps: 20% -> pause -> 40% -> analysis -> 60% -> 80% -> 100%. A flat line means the rollout is paused or waiting for the analysis.",
+          "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "rollout_status_canary_weight",
+              "legendFormat": "{{name}} canary weight"
+            }
+          ],
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent", "min": 0, "max": 100, "decimals": 0,
+              "color": { "mode": "fixed", "fixedColor": "orange" },
+              "custom": { "drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 3, "fillOpacity": 15 }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 5,
+          "type": "state-timeline",
+          "title": "Rollout Phase History (rollout_phase)",
+          "description": "Phase of each rollout over time, from the rollout_phase metric. Shows how long each rollout stayed Progressing or Paused before it Completed.",
+          "gridPos": { "x": 12, "y": 5, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "max by (name) ((rollout_phase{phase=\"Progressing\"} == 1) * 1 or (rollout_phase{phase=\"Paused\"} == 1) * 2 or (rollout_phase{phase=\"Completed\"} == 1) * 3 or (rollout_phase{phase=~\"Abort|Error|Timeout\"} == 1) * 4)",
+              "legendFormat": "{{name}}"
+            }
+          ],
+          "options": {
+            "showValue": "auto",
+            "mergeValues": true,
+            "rowHeight": 0.8,
+            "alignValue": "center",
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "fixed", "fixedColor": "text" },
+              "mappings": [ { "type": "value", "options": {
+                "1": { "text": "Progressing", "color": "blue",   "index": 0 },
+                "2": { "text": "Paused",      "color": "yellow", "index": 1 },
+                "3": { "text": "Completed",   "color": "green",  "index": 2 },
+                "4": { "text": "Aborted / Error", "color": "red", "index": 3 } } } ]
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "Canary Pods (rollout_info_replicas_*)",
+          "description": "Desired pods vs pods running the new version (updated) vs ready pods (available) for the canary rollout.",
+          "gridPos": { "x": 0, "y": 13, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rollout_info_replicas_desired{name=\"canary-app\"})",   "legendFormat": "desired" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rollout_info_replicas_updated{name=\"canary-app\"})",   "legendFormat": "updated (new version)" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rollout_info_replicas_available{name=\"canary-app\"})", "legendFormat": "available (ready)" }
+          ],
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short", "min": 0, "decimals": 0,
+              "custom": { "drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 2, "fillOpacity": 0 }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "Blue/Green Pods (rollout_info_replicas_*)",
+          "description": "During a blue/green update the new version runs next to the old one, so available pods double until promote; 30 s after promote (scaleDownDelaySeconds) the old version is removed.",
+          "gridPos": { "x": 12, "y": 13, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rollout_info_replicas_desired{name=\"blue-green-app\"})",   "legendFormat": "desired" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rollout_info_replicas_updated{name=\"blue-green-app\"})",   "legendFormat": "updated (new version)" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rollout_info_replicas_available{name=\"blue-green-app\"})", "legendFormat": "available (ready)" }
+          ],
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short", "min": 0, "decimals": 0,
+              "custom": { "drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 2, "fillOpacity": 0 }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 8,
+          "type": "table",
+          "title": "Rollouts (rollout_info)",
+          "description": "All rollouts with their strategy and current phase.",
+          "gridPos": { "x": 0, "y": 21, "w": 24, "h": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "rollout_info",
+              "format": "table",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true, "Value": true, "__name__": true, "container": true,
+                  "endpoint": true, "instance": true, "job": true, "pod": true,
+                  "service": true, "namespace": true, "traffic_router": true
+                },
+                "indexByName": { "name": 0, "exported_namespace": 1, "strategy": 2, "phase": 3 },
+                "renameByName": {
+                  "name": "Rollout", "exported_namespace": "Namespace",
+                  "strategy": "Strategy", "phase": "Phase"
+                }
+              }
+            }
+          ],
+          "options": { "showHeader": true, "cellHeight": "sm" },
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Phase" },
+                "properties": [
+                  { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+                  { "id": "mappings", "value": [ { "type": "value", "options": {
+                      "Completed":   { "color": "green",  "index": 0 },
+                      "Healthy":     { "color": "green",  "index": 1 },
+                      "Paused":      { "color": "yellow", "index": 2 },
+                      "Progressing": { "color": "blue",   "index": 3 },
+                      "Degraded":    { "color": "red",    "index": 4 } } } ] }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
